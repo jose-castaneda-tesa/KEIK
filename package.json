@@ -1,0 +1,39 @@
+{
+  "name": "keik-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend de la plataforma KEIK",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "typecheck:all": "tsc --noEmit -p tsconfig.scripts.json",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "admin:create": "tsx scripts/admin-create.ts"
+  },
+  "dependencies": {
+    "argon2": "^0.45.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.1.0",
+    "multer": "2.5.0",
+    "mysql2": "^3.14.0",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.1",
+    "@types/multer": "2.3.0",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.3"
+  },
+  "allowScripts": {
+    "argon2@0.45.2": true,
+    "esbuild": true
+  }
+}

@@ -1,0 +1,131 @@
+
+import "dotenv/config";
+
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import mysql from "mysql2/promise";
+
+import { env } from "../src/config/env";
+
+const MIGRATIONS_DIRECTORY = join(
+  __dirname,
+  "../database/migrations"
+);
+
+const MIGRATION_FILE_PATTERN = /^(\d{3})_.+\.sql$/;
+
+async function runMigrations(): Promise<void> {
+  const connection = await mysql.createConnection({
+    host: env.database.host,
+    port: Number(process.env.DB_PORT || 3306),
+    user: env.database.user,
+    password: env.database.password,
+    database: env.database.name,
+    charset: "utf8mb4",
+    multipleStatements: true
+  });
+
+  try {
+    const files = (await readdir(MIGRATIONS_DIRECTORY))
+      .filter((file) => MIGRATION_FILE_PATTERN.test(file))
+      .sort();
+
+    if (files.length === 0) {
+      throw new Error("No se encontraron archivos de migración.");
+    }
+
+    for (const file of files) {
+      const match = file.match(MIGRATION_FILE_PATTERN);
+
+      if (!match) {
+        continue;
+      }
+
+      const version = match[1];
+      const migrationName = basename(file);
+      const sql = await readFile(
+        join(MIGRATIONS_DIRECTORY, file),
+        "utf8"
+      );
+
+      if (!sql.trim()) {
+        throw new Error(`La migración ${migrationName} está vacía.`);
+      }
+
+      const checksum = createHash("sha256")
+        .update(sql, "utf8")
+        .digest("hex");
+
+      const [tableRows] = await connection.query(
+        `SELECT COUNT(*) AS table_count
+         FROM information_schema.tables
+         WHERE table_schema = DATABASE()
+           AND table_name = 'schema_migrations'`
+      );
+
+      const tableExists =
+        Number((tableRows as Array<{ table_count: number }>)[0].table_count) > 0;
+
+      if (!tableExists && version !== "000") {
+        throw new Error(
+          "No existe schema_migrations. La primera migración debe ser la 000."
+        );
+      }
+
+      if (tableExists) {
+        const [existingRows] = await connection.execute(
+          `SELECT migration_name, checksum
+           FROM schema_migrations
+           WHERE version = ?`,
+          [version]
+        );
+
+        const existing = (
+          existingRows as Array<{
+            migration_name: string;
+            checksum: string;
+          }>
+        )[0];
+
+        if (existing) {
+          if (
+            existing.migration_name !== migrationName ||
+            existing.checksum !== checksum
+          ) {
+            throw new Error(
+              `La migración ${migrationName} ya fue registrada, ` +
+              "pero su nombre o checksum no coincide. " +
+              "Se detuvo la ejecución para proteger el esquema."
+            );
+          }
+
+          console.log(`[OMITIDA] ${migrationName} ya está aplicada.`);
+          continue;
+        }
+      }
+
+      console.log(`[EJECUTANDO] ${migrationName}`);
+
+      await connection.query(sql);
+
+      await connection.execute(
+        `INSERT INTO schema_migrations
+          (version, migration_name, checksum)
+         VALUES (?, ?, ?)`,
+        [version, migrationName, checksum]
+      );
+
+      console.log(`[APLICADA] ${migrationName}`);
+    }
+
+    console.log("Proceso de migraciones finalizado correctamente.");
+  } finally {
+    await connection.end();
+  }
+}
+
+runMigrations().catch((error: unknown) => {
+  console.error("Error durante las migraciones:", error);
+  process.exitCode = 1;
+});
